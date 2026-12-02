@@ -49,7 +49,7 @@
 
                 <TextBox Style="{StaticResource LoginTextBoxStyle}" x:Name="UserNameBox"
                          Loaded="UserNameBox_Loaded"
-                         Text="{Binding UserName}"
+                         Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"
                          Margin="0,0,0,25"/>
 
                 <!-- Passwort -->

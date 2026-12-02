@@ -46,7 +46,7 @@ internal static class Program
                 Application.Current.ShutdownMode = ShutdownMode.OnMainWindowClose;
                 return Application.Current.Run(new ManualUiHost());
             }
-            ModelChecks(); BridgeChecks(); AdminViewChecks(); LoginViewChecks();
+            ModelChecks(); BridgeChecks(); AdminViewChecks(); LoginViewChecks(); NewEntryViewChecks();
             Console.WriteLine($"PASS: {checks} password-input offline assertions; current ViewModel bodies and compiled Views; recording Repository/Shell/dialog doubles; no database.");
             ManualUiHost.OfflineChecks();
             return 0;
@@ -154,6 +154,28 @@ internal static class Program
             view.DataContext = null; Pump(); Check(box.Password == "", "detachment clears stale display");
         }
         finally { window.Close(); Pump(); }
+    }
+    private static void NewEntryViewChecks()
+    {
+        State.Reset();var vm=Admin();var view=new BenutzerView();var window=Host(view,vm);window.Width=850;Pump();
+        try
+        {
+            var grid=(DataGrid)view.FindName("CrudGrid");var password=(PasswordBox)view.FindName("PasswordDraftBox");
+            grid.SelectedItem=vm.Users[1];password.Password=First;Pump();var previous=vm.SelectedUser;
+            ((Button)view.FindName("OpenEditForm")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump();
+            Check(ReferenceEquals(vm.SelectedUser,previous) && vm.Password==First,"legacy edit keeps selected draft");
+            ((Button)view.FindName("OpenNewForm")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump();
+            Check(vm.SelectedUser==null && grid.SelectedItem==null,"UI-01 legacy new entry drops previous target");
+            ((Button)view.FindName("Aktualisieren")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            ((Button)view.FindName("Löschen")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump();
+            Check(State.UpdateCalls==0 && State.AddCalls==0 && State.Request==null,"legacy update/delete guards have no previous target");
+            Check(vm.UserName=="" && vm.FullName=="" && vm.Role=="" && vm.Status=="" && vm.Password=="" && password.Password=="","UI-01 legacy new entry clears all fields");
+            Check(((ScrollViewer)view.FindName("CrudForm")).Visibility==Visibility.Visible && State.AddCalls==0 && State.UpdateCalls==0,"UI-01 legacy new entry is a presentation action without writes");
+            vm.SelectedUser=vm.Users[0];password.Password=Second;Pump();
+            ((Button)view.FindName("ClearForm")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump();
+            Check(vm.SelectedUser==null && grid.SelectedItem==null && vm.Password=="" && password.Password=="","legacy clear uses same safe new-entry contract");
+        }
+        finally{window.Close();Pump();}
     }
     private static void LoginViewChecks()
     {

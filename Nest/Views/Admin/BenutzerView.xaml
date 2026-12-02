@@ -4,6 +4,7 @@
 
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 
+             xmlns:cal="http://www.caliburnproject.org"
              xmlns:layout="clr-namespace:Nest.Views.Behaviors"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
 
@@ -51,7 +52,8 @@
                          Padding="10,8" Margin="0,0,8,0" VerticalContentAlignment="Center"
                          AutomationProperties.Name="Formular anzeigen"/>
             <Button x:Name="OpenNewForm" Content="Neue Eingabe" Padding="10,6" Margin="0,0,8,4"
-                    ToolTip="Formular öffnen. Mit Leeren eine neue Eingabe beginnen."
+                    cal:Message.Attach="[Event Click] = [Action ClearForm]"
+                    ToolTip="Neue Eingabe beginnen und bisherigen Formularentwurf leeren."
                     AutomationProperties.Name="Formular für neue Eingabe öffnen"/>
             <Button x:Name="OpenEditForm" Content="Bearbeiten" Padding="10,6" Margin="0,0,0,4"
                     AutomationProperties.Name="Ausgewählten Eintrag bearbeiten"/>
@@ -86,7 +88,7 @@
                        Content="Benutzername *"/>
                 <TextBox Grid.Column="0" Grid.Row="1"
 
-                         Text="{Binding UserName}"/>
+                         Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"/>
 
                 <!-- Volständiger Name -->
                 <Label Grid.Column="0" Grid.Row="2"
@@ -94,7 +96,7 @@
                        Content="Vollständiger Name *"/>
                 <TextBox Grid.Column="0" Grid.Row="3" 
 
-                         Text="{Binding FullName}"/>
+                         Text="{Binding FullName, UpdateSourceTrigger=PropertyChanged}"/>
 
                 <!-- Passwort -->
                 <Label Grid.Column="0" Grid.Row="4"

@@ -7,7 +7,7 @@ using Nest.Data.Authentication;
 namespace AccountStoreTests
 {
     internal sealed record Call(string Sql, Dictionary<string, object?> Parameters, Dictionary<string, DbType> Types, bool InTransaction, int Timeout, int Thread);
-    internal sealed class FakeDb : DbConnection
+    internal sealed partial class FakeDb : DbConnection
     {
         internal readonly List<string> Trace = new();
         internal readonly List<Call> Calls = new();
@@ -70,12 +70,14 @@ namespace AccountStoreTests
         {
             var c = Record(command);
             List<Dictionary<string, object?>> rows;
-            if (c.Sql.Contains("@@SESSION", StringComparison.Ordinal)) rows = new() { D(("sql_mode", Mode), ("checks_enabled", ChecksEnabled), ("autocommit", AutoCommit), ("in_transaction", InTransaction), ("row_wait", RowWait), ("metadata_wait", MetadataWait), ("character_set", Charset)) };
+            if (DirectoryMode && c.Sql == "SELECT @@SESSION.tx_isolation AS isolation") rows = ReadDirectoryIsolation(c);
+            else if (c.Sql.Contains("@@SESSION", StringComparison.Ordinal)) rows = new() { D(("sql_mode", Mode), ("checks_enabled", ChecksEnabled), ("autocommit", AutoCommit), ("in_transaction", InTransaction), ("row_wait", RowWait), ("metadata_wait", MetadataWait), ("character_set", Charset)) };
             else if (c.Sql.Contains("information_schema.TABLES", StringComparison.Ordinal)) rows = new() { D(("ENGINE", Engine), ("TABLE_COLLATION", Collation)) };
             else if (c.Sql.Contains("information_schema.COLUMNS", StringComparison.Ordinal)) rows = Columns;
             else if (c.Sql.Contains("information_schema.STATISTICS", StringComparison.Ordinal)) rows = Indexes;
             else if (c.Sql.Contains("information_schema.CHECK_CONSTRAINTS", StringComparison.Ordinal)) rows = Checks;
             else if (c.Sql.Contains("@metadataProbe", StringComparison.Ordinal)) { Trace.Add("metadata-pin"); rows = new(); }
+            else if (DirectoryMode) rows = ReadDirectory(c);
             else rows = Row == null ? new() : new() { new(Row) };
             var table = new DataTable();
             if (rows.Count > 0)
@@ -98,6 +100,7 @@ namespace AccountStoreTests
                 if (!IgnoreSettings) { Mode = newMode; RowWait = (long)call.Parameters["@row_wait"]!; MetadataWait = (long)call.Parameters["@metadata_wait"]!; }
                 return 0;
             }
+            if (DirectoryMode) throw new InvalidOperationException("Directory attempted an account mutation.");
             Writes++; if (Affected == 1) PendingWrites++; return Affected; // Scripted transport result, NOT an SQL/MariaDB emulator.
         }
         [AllowNull] public override string ConnectionString { get; set; } = "";

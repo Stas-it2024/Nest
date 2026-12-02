@@ -164,6 +164,7 @@ namespace Nest.ViewModels.Admin
         // Methode zum Aktualisieren eines Benutzers
         public void ClearForm()
         {
+            SelectedUser = null;
             UserName = "";
             FullName = "";
             Password = "";

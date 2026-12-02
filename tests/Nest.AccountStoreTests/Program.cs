@@ -34,6 +34,9 @@ internal static class Program
             Credential = await PreparedCredential.CreateAsync("synthetic-only-password");
             await SqlAccountStoreChecks.Run();
             await TransactionChecks.Run();
+            Check(Nest.Data.Authentication.AccountSqlAdmission.Snapshot == (0, 0), "Store SQL participants drained before Directory checks");
+            Console.WriteLine($"PASS: existing Store regression {Scenarios} scenarios; {Assertions} assertions.");
+            await AccountDirectoryChecks.Run();
             Check(Nest.Data.Authentication.AccountSqlAdmission.Snapshot == (0, 0), "all SQL participants drained");
             Console.WriteLine($"PASS: {Scenarios} scenarios; {Assertions} assertions. Production Store/session/schema guard; fake ADO.NET only. No MariaDB connections, WPF or Credential Manager.");
             return 0;
