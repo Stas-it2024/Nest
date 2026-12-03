@@ -190,7 +190,9 @@ internal static class OfflineChecks
             });
             Console.WriteLine($"PASS: {scenarios} offline scenarios; {assertions} assertions.");
             Console.WriteLine("Credential Manager calls=0; connection attempts=0; SqlAccountStore instances=0.");
-            return 0;
+            var directory=await AccountDirectoryOfflineChecks.RunAsync();
+            Console.WriteLine($"TOTAL: {scenarios+AccountDirectoryOfflineChecks.Scenarios} offline scenarios; {assertions+AccountDirectoryOfflineChecks.Assertions} assertions.");
+            return directory;
         }
         catch
         {

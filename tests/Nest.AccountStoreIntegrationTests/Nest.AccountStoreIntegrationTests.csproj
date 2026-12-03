@@ -9,6 +9,7 @@
     <PackageReference Include="MySql.Data" Version="9.7.0" />
     <!-- Compile the actual production sources; never load Nest.App/Bootstrapper/WPF. -->
     <Compile Include="../../Nest/Data/Authentication/SqlAccountStore.cs" Link="Production/SqlAccountStore.cs" />
+    <Compile Include="../../Nest/Data/Authentication/SqlAccountDirectory.cs" Link="Production/SqlAccountDirectory.cs" />
     <Compile Include="../../Nest/Data/Authentication/AccountStoreSession.cs" Link="Production/AccountStoreSession.cs" />
     <Compile Include="../../Nest/Data/Authentication/AccountStoreSchemaGuard.cs" Link="Production/AccountStoreSchemaGuard.cs" />
     <Compile Include="../../Nest/Data/DB.cs" Link="Production/DB.cs" />

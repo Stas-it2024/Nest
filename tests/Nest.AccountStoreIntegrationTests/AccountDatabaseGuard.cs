@@ -7,16 +7,20 @@ using Nest.Data.Authentication;
 internal sealed class AccountDatabaseGuard : IDisposable
 {
     internal const string ExecuteArgument = "--execute-account-store";
+    internal const string DirectoryArgument = "--execute-account-directory";
+    internal const string DirectoryWriteVariable = "NEST_ALLOW_ACCOUNT_DIRECTORY_WRITES";
     internal const string WriteVariable = "NEST_ALLOW_ACCOUNT_STORE_WRITES";
     internal const string MetadataVariable = "NEST_ACCOUNT_STORE_METADATA_VERIFIED";
     internal const string Database = IntegrationConnectionSettings.DatabaseName;
     internal const string Runner = "nest_test_runner";
     private static bool offline;
-    internal static int CredentialCalls, ConnectionAttempts, StoreCreations;
+    internal static int CredentialCalls, ConnectionAttempts, StoreCreations, DirectoryCreations;
     private readonly string? priorConnection;
     private readonly ConcurrentDictionary<long, byte> connections = new();
     private bool disposed, preflightPassed;
-    private AccountDatabaseGuard(string? previous) { priorConnection = previous; }
+    private readonly bool directoryMode;
+    internal readonly AccountDirectoryProbe DirectoryFixtureProbe=new(fixtureTransport:true);
+    private AccountDatabaseGuard(string? previous, bool directoryMode) { priorConnection = previous; this.directoryMode=directoryMode; }
     internal static bool IsOffline => offline;
     internal static void SealOffline() => offline = true;
     internal static void ReportFailure(Exception error)
@@ -29,17 +33,23 @@ internal sealed class AccountDatabaseGuard : IDisposable
 
     internal static void Authorize(string[] args, IReadOnlyDictionary<string, string?> env)
     {
-        Require(args.SequenceEqual(new[] { ExecuteArgument }));
+        var write=WritePermission(args);
         Require(env.GetValueOrDefault(IntegrationConnectionSettings.ModeVariable) == "1");
-        Require(env.GetValueOrDefault(WriteVariable) == Database);
+        Require(env.GetValueOrDefault(write) == Database);
         // Explicit acknowledgement of an independent DBA inspection: limited grants cannot
         // prove absence of hidden triggers/cross-schema dependencies in metadata.
         Require(env.GetValueOrDefault(MetadataVariable) == Database);
         Require(!env.ContainsKey(IntegrationConnectionSettings.ConnectionVariable));
         Require(!env.Any(x => x.Key.StartsWith("NEST_ALLOW_", StringComparison.OrdinalIgnoreCase) &&
-            x.Key.EndsWith("_WRITES", StringComparison.OrdinalIgnoreCase) && x.Key != WriteVariable));
+            x.Key.EndsWith("_WRITES", StringComparison.OrdinalIgnoreCase) && !string.Equals(x.Key,write,StringComparison.OrdinalIgnoreCase)));
         // Validate the fixed target with the shared parser BEFORE consulting Credential Manager.
         ValidateTarget("localhost", 3306, Database, Runner);
+    }
+    internal static string WritePermission(string[] args)
+    {
+        if(args.SequenceEqual(new[]{ExecuteArgument}))return WriteVariable;
+        if(args.SequenceEqual(new[]{DirectoryArgument}))return DirectoryWriteVariable;
+        throw new InvalidOperationException("Integration execution permission is missing.");
     }
     internal static void ValidateTarget(string host, uint port, string database, string user)
     {
@@ -63,13 +73,15 @@ internal sealed class AccountDatabaseGuard : IDisposable
         var previous = Environment.GetEnvironmentVariable(IntegrationConnectionSettings.ConnectionVariable);
         Require(previous is null && Environment.GetEnvironmentVariable(IntegrationConnectionSettings.ModeVariable) == "1");
         Environment.SetEnvironmentVariable(IntegrationConnectionSettings.ConnectionVariable, builder.ConnectionString);
-        return new AccountDatabaseGuard(previous);
+        return new AccountDatabaseGuard(previous,args.SequenceEqual(new[]{DirectoryArgument}));
     }
     private void Ready()
     {
         Require(!offline && !disposed);
+        var write=directoryMode?DirectoryWriteVariable:WriteVariable;
+        Require(!Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k=>k.StartsWith("NEST_ALLOW_",StringComparison.OrdinalIgnoreCase) && k.EndsWith("_WRITES",StringComparison.OrdinalIgnoreCase) && !string.Equals(k,write,StringComparison.OrdinalIgnoreCase)));
         Require(Environment.GetEnvironmentVariable(IntegrationConnectionSettings.ModeVariable) == "1" &&
-            Environment.GetEnvironmentVariable(WriteVariable) == Database &&
+            Environment.GetEnvironmentVariable(write) == Database &&
             Environment.GetEnvironmentVariable(MetadataVariable) == Database);
         Require(IntegrationConnectionSettings.FromEnvironment(requireTestMode: true)?.UserName == Runner);
     }
@@ -78,20 +90,34 @@ internal sealed class AccountDatabaseGuard : IDisposable
         Ready(); Require(preflightPassed); Interlocked.Increment(ref StoreCreations);
         return new SqlAccountStore(() => Open(connectionOpened));
     }
-    internal AccountStoreSession Open(Action<long>? connectionOpened = null)
+    internal SqlAccountDirectory Directory(AccountDirectoryProbe probe, DirectoryIsolation isolation=DirectoryIsolation.Default)
     {
-        Ready();
-        var session = AccountStoreSession.Open(() => DB.GetAccountStoreConnection(), c =>
+        Ready();Require(preflightPassed && directoryMode);Interlocked.Increment(ref DirectoryCreations);
+        return new SqlAccountDirectory(()=>OpenCore(null,probe,isolation));
+    }
+    internal AccountStoreSession Open(Action<long>? connectionOpened = null)=>OpenCore(connectionOpened,null,DirectoryIsolation.Default);
+    private AccountStoreSession OpenCore(Action<long>? connectionOpened,AccountDirectoryProbe? probe,DirectoryIsolation isolation)
+    {
+        Ready();if(directoryMode && probe==null)probe=DirectoryFixtureProbe;MySqlConnection? native=null;AccountDirectoryProbe.ObservedConnection? observed=null;
+        var session=AccountStoreSession.Open(()=>
         {
-            Ready(); Interlocked.Increment(ref ConnectionAttempts);
-            DB.OpenConnection((MySqlConnection)c); // Registered configuration + actual database/user/port.
+            native=DB.GetAccountStoreConnection();
+            if(probe==null)return native;
+            var policy=new MySqlConnectionStringBuilder(native.ConnectionString);
+            Require(!policy.Pooling && policy.DefaultCommandTimeout==10 && !policy.UseAffectedRows);
+            observed=probe.Wrap(native);return observed;
+        },c=>
+        {
+            Ready();Interlocked.Increment(ref ConnectionAttempts);
+            DB.OpenConnection(native!); // The SAME registered native instance, no clone/direct Open.
+            if(probe!=null)AccountDirectoryProbe.SetIsolation(c,isolation);
         });
         try
         {
             var rows = session.Read("SELECT DATABASE() AS db, CURRENT_USER() AS who, @@port AS port, CONNECTION_ID() AS cid");
             Require(rows.Count == 1 && Text(rows[0], "db") == Database &&
                 Text(rows[0], "who") == Runner + "@localhost" && Number(rows[0], "port") == 3306);
-            var id = Number(rows[0], "cid"); connections.TryAdd(id, 0); connectionOpened?.Invoke(id);
+            var id = Number(rows[0], "cid"); connections.TryAdd(id, 0); if(observed!=null)observed.Trace.Id=id; connectionOpened?.Invoke(id);
             return session;
         }
         catch { session.Close(); throw; }
